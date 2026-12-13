@@ -3,19 +3,20 @@ package pruebas;
 import java.util.ArrayList;
 import java.util.List;
 import modelo.Ejercicio;
+import modelo.HashContrasena;
 import modelo.Rutina;
 import modelo.TipoEjercicio;
 import modelo.Usuario;
 
-// [AGREGADO - TEMPORAL] Prueba de la Etapa 1. No es parte del diagrama:
-// solo comprueba el modelo antes de construir el servidor. Se puede borrar al final.
+// [AGREGADO] Prueba de las clases del modelo. No es parte del diagrama
+// y no necesita servidor ni base de datos.
 public class PruebaModelo {
 
     public static void main(String[] args) {
 
         System.out.println("=== 1. Usuarios ===");
-        Usuario ana = new Usuario(1, "admin", "admin123", "Ana Rojas", "ADMIN");
-        Usuario cliente = new Usuario(2, "cliente1", "cliente123", "Sebastián Salas Chinchilla", "CLIENTE");
+        Usuario ana = new Usuario(1, "admin", HashContrasena.generar("admin123"), "Ana Rojas", "ADMIN");
+        Usuario cliente = new Usuario(2, "cliente1", HashContrasena.generar("cliente123"), "Sebastián Salas Chinchilla", "CLIENTE");
 
         System.out.println("Ana con datos correctos:   " + ana.coincideCredenciales("admin", "admin123"));   // true
         System.out.println("Ana con clave incorrecta:  " + ana.coincideCredenciales("admin", "otra"));       // false

@@ -3,6 +3,7 @@ package cliente;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -12,8 +13,10 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
@@ -44,12 +47,13 @@ public class VentanaMisRutinas extends VentanaBase {
     private DefaultTableModel modeloTabla;
     private JTable tablaEjercicios;
     private JButton btnExportar;
+    private JButton btnEliminar;   // [ENTREGA FINAL] HU-13
     private JButton btnVolver;
 
     public VentanaMisRutinas(ClienteSocket cliente, VentanaMenu menu) {
         super("Fidness - Mis rutinas", cliente);
         this.usuario = menu.getUsuario();
-        configurarRegresoAlMenu(menu);
+        configurarRegreso(menu, () -> { });
 
         // ========== Componentes ==========
         modeloLista = new DefaultListModel<>();
@@ -71,6 +75,7 @@ public class VentanaMisRutinas extends VentanaBase {
         tablaEjercicios = crearTabla(modeloTabla);
 
         btnExportar = crearBoton("Exportar a archivo (.txt)");
+        btnEliminar = crearBoton("Eliminar rutina");
         btnVolver = crearBoton("Volver");
 
         // ========== Acomodo ==========
@@ -95,7 +100,12 @@ public class VentanaMisRutinas extends VentanaBase {
         JPanel abajo = new JPanel(new BorderLayout());
         abajo.setOpaque(false);
         abajo.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
-        abajo.add(btnExportar, BorderLayout.WEST);   // izquierda, como en el prototipo
+        JPanel acciones = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        acciones.setOpaque(false);
+        acciones.add(btnExportar);                   // izquierda, como en el prototipo
+        acciones.add(Box.createHorizontalStrut(8));
+        acciones.add(btnEliminar);
+        abajo.add(acciones, BorderLayout.WEST);
         abajo.add(btnVolver, BorderLayout.EAST);     // derecha
 
         JLabel lblTitulo = crearTitulo("Mis rutinas");
@@ -116,6 +126,7 @@ public class VentanaMisRutinas extends VentanaBase {
             }
         });
         btnExportar.addActionListener(e -> exportar());   // HU-09
+        btnEliminar.addActionListener(e -> eliminar());   // HU-13
         btnVolver.addActionListener(e -> dispose());
 
         cargarRutinas();
@@ -127,18 +138,26 @@ public class VentanaMisRutinas extends VentanaBase {
      * de todos los ejercicios para conocer su nombre y tipo.
      */
     private void cargarRutinas() {
-        List<Ejercicio> todos = pedirEjercicios("TODOS");
-        if (todos == null) {
-            return;
-        }
-        String respuesta = enviar("LISTAR_RUTINAS");
-        if (!respuesta.startsWith("OK|")) {
-            mostrarError(mensajeDe(respuesta));
-            return;
-        }
+        enSegundoPlano(null, this::pedirRutinas, rutinas -> {
+            modeloLista.clear();
+            modeloTabla.setRowCount(0);
+            for (Rutina r : rutinas) {
+                modeloLista.addElement(r);
+            }
+            if (modeloLista.isEmpty()) {
+                lblMensaje.setText("Todavía no tiene rutinas guardadas.");
+            } else {
+                lblMensaje.setText(" ");
+                lstRutinas.setSelectedIndex(0);   // muestra la primera rutina
+            }
+        });
+    }
 
-        modeloLista.clear();
-        String datos = respuesta.substring(3);
+    // Se ejecuta en el hilo de red
+    private List<Rutina> pedirRutinas() throws IOException {
+        List<Ejercicio> todos = pedirEjercicios("TODOS");
+        String datos = enviar("LISTAR_RUTINAS");
+        List<Rutina> rutinas = new ArrayList<>();
         if (!datos.isEmpty()) {
             for (String item : datos.split("#")) {        // cada rutina
                 String[] campos = item.split(";");         // id;nombre;1,5,4
@@ -151,16 +170,26 @@ public class VentanaMisRutinas extends VentanaBase {
                         }
                     }
                 }
-                modeloLista.addElement(rutina);
+                rutinas.add(rutina);
             }
         }
+        return rutinas;
+    }
 
-        if (modeloLista.isEmpty()) {
-            lblMensaje.setText("Todavía no tiene rutinas guardadas.");
-        } else {
-            lblMensaje.setText(" ");
-            lstRutinas.setSelectedIndex(0);   // muestra la primera rutina
+    /** HU-13. Elimina la rutina seleccionada, después de preguntar. */
+    private void eliminar() {
+        Rutina seleccionada = lstRutinas.getSelectedValue();
+        if (seleccionada == null) {
+            mostrarError("Seleccione una rutina para eliminar.");
+            return;
         }
+        if (!confirmar("¿Eliminar la rutina \"" + seleccionada.getNombre() + "\"?")) {
+            return;
+        }
+        enSegundoPlano(btnEliminar, () -> enviar("ELIMINAR_RUTINA|" + seleccionada.getId()), mensaje -> {
+            mostrarInformacion(mensaje);
+            cargarRutinas();
+        });
     }
 
     /**
@@ -189,21 +218,23 @@ public class VentanaMisRutinas extends VentanaBase {
         }
 
         // La lista solo trae nombre y tipo; para el archivo hacen falta los pasos
-        Rutina completa = new Rutina(seleccionada.getId(), seleccionada.getNombre(), usuario);
-        for (Ejercicio e : seleccionada.getEjercicios()) {
-            Ejercicio detalle = pedirDetalle(e.getId());
-            if (detalle == null) {
-                return;   // error de conexión, ya se mostró
+        enSegundoPlano(btnExportar, () -> {
+            Rutina completa = new Rutina(seleccionada.getId(), seleccionada.getNombre(), usuario);
+            for (Ejercicio e : seleccionada.getEjercicios()) {
+                completa.agregarEjercicio(pedirDetalle(e.getId()));
             }
-            completa.agregarEjercicio(detalle);
-        }
+            return completa;
+        }, this::guardarArchivo);
+    }
 
+    /** Deja escoger dónde guardar y escribe el archivo. */
+    private void guardarArchivo(Rutina completa) {
         // Ventana para escoger dónde guardar (criterio de HU-09)
         JFileChooser selector = new JFileChooser();
         selector.setDialogTitle("Exportar rutina");
         selector.setFileFilter(new FileNameExtensionFilter("Archivos de texto (*.txt)", "txt"));
         // Nombre sugerido: el de la rutina, sin caracteres que Windows no permite
-        String nombreSugerido = seleccionada.getNombre().replaceAll("[\\\\/:*?\"<>|]", "_");
+        String nombreSugerido = completa.getNombre().replaceAll("[\\\\/:*?\"<>|]", "_");
         selector.setSelectedFile(new File(nombreSugerido + ".txt"));
 
         if (selector.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {

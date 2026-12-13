@@ -10,17 +10,23 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import modelo.Configuracion;
 
-// [AGREGADO] Prueba de la Etapa 6 (HU-10). No es parte del diagrama.
+// [AGREGADO] Prueba de concurrencia (HU-10). No es parte del diagrama.
 // Primero ejecute servidor/ServidorMain.java y DESPUÉS esta clase.
+// Usa la IP y el puerto de config/cliente.properties.
+// [ENTREGA FINAL] Al terminar borra las rutinas que creó.
 // Lanza varios clientes al mismo tiempo, cada uno en su propio hilo, y revisa que:
 //   1) todos reciban la lista de ejercicios completa,
 //   2) un cliente que se cae de golpe no afecte a los demás,
 //   3) las rutinas guardadas al mismo tiempo no repitan id (GestorDatos synchronized).
 public class PruebaVariosClientes {
 
-    private static final int CLIENTES = 5;           // clientes al mismo tiempo
-    private static final int SOLICITUDES = 20;       // listas que pide cada uno
+    private static final Configuracion CONFIG = new Configuracion("config/cliente.properties");
+    private static final String HOST = CONFIG.texto("servidor.host", "localhost");
+    private static final int PUERTO = CONFIG.puerto("servidor.puerto", 5000);
+    private static int CLIENTES = 5;                 // clientes al mismo tiempo
+    private static int SOLICITUDES = 20;             // listas que pide cada uno
 
     // Contadores compartidos por todos los hilos de la prueba
     private static int respuestasCompletas = 0;
@@ -41,9 +47,14 @@ public class PruebaVariosClientes {
     }
 
     public static void main(String[] args) throws InterruptedException {
+        // Opcional: cantidad de clientes y de solicitudes. Ejemplo: 40 50
+        if (args.length == 2) {
+            CLIENTES = Integer.parseInt(args[0]);
+            SOLICITUDES = Integer.parseInt(args[1]);
+        }
 
         // ---- 0. Cuántos ejercicios hay ahora (para comparar) ----
-        ClienteSocket referencia = new ClienteSocket("localhost", 5000);
+        ClienteSocket referencia = new ClienteSocket(HOST, PUERTO);
         if (!referencia.conectar()) {
             System.out.println("No se pudo conectar. ¿Ejecutó primero ServidorMain?");
             return;
@@ -78,16 +89,22 @@ public class PruebaVariosClientes {
         long duracion = System.currentTimeMillis() - inicio;
 
         // ---- 3. Revisar que las rutinas no repitan id ----
-        ClienteSocket revision = new ClienteSocket("localhost", 5000);
+        ClienteSocket revision = new ClienteSocket(HOST, PUERTO);
         revision.conectar();
         revision.enviarSolicitud("LOGIN|cliente1|cliente123");
         String rutinas = revision.enviarSolicitud("LISTAR_RUTINAS");
-        revision.desconectar();
 
         List<String> ids = new ArrayList<>();
         for (String item : rutinas.substring(3).split("#")) {
-            ids.add(item.split(";")[0]);
+            String[] campos = item.split(";");            // id;nombre;ejercicios
+            if (campos.length > 1 && campos[1].startsWith("Prueba del hilo ")) {
+                ids.add(campos[0]);
+            }
         }
+        for (String id : ids) {                           // limpia lo que creó la prueba
+            revision.enviarSolicitud("ELIMINAR_RUTINA|" + id);
+        }
+        revision.desconectar();
         Set<String> idsSinRepetir = new HashSet<>(ids);   // un Set no guarda repetidos
 
         // ---- 4. Resultado ----
@@ -97,7 +114,7 @@ public class PruebaVariosClientes {
         System.out.println("Respuestas completas:      " + respuestasCompletas + " de " + (CLIENTES * SOLICITUDES));
         System.out.println("Respuestas incompletas:    " + respuestasIncompletas);
         System.out.println("Rutinas guardadas a la vez: " + rutinasGuardadas + " de " + CLIENTES);
-        System.out.println("Rutinas de cliente1: " + ids.size() + ", ids repetidos: " + (ids.size() - idsSinRepetir.size()));
+        System.out.println("Rutinas de la prueba: " + ids.size() + ", ids repetidos: " + (ids.size() - idsSinRepetir.size()));
         System.out.println("Tiempo total: " + duracion + " ms");
         boolean todoBien = respuestasIncompletas == 0
                 && respuestasCompletas == CLIENTES * SOLICITUDES
@@ -111,7 +128,7 @@ public class PruebaVariosClientes {
      * guarda una rutina y se desconecta.
      */
     private static void trabajar(int numero, int esperados) {
-        ClienteSocket cliente = new ClienteSocket("localhost", 5000);
+        ClienteSocket cliente = new ClienteSocket(HOST, PUERTO);
         if (!cliente.conectar()) {
             contarRespuesta(false);
             return;
@@ -138,7 +155,7 @@ public class PruebaVariosClientes {
      * se conecta, inicia sesión y cierra el socket sin enviar SALIR.
      */
     private static void caerseDeGolpe() {
-        try (Socket socket = new Socket("localhost", 5000)) {
+        try (Socket socket = new Socket(HOST, PUERTO)) {
             // setSoLinger(true, 0) hace que close() corte la conexión de golpe (reset),
             // como cuando la aplicación se cierra a la fuerza
             socket.setSoLinger(true, 0);

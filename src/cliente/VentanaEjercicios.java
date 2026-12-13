@@ -12,6 +12,7 @@ import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -37,6 +38,8 @@ public class VentanaEjercicios extends VentanaBase {
     private JLabel lblDescripcion;
     private JTextArea txtPasos;
     private JButton btnVolver;
+    private JButton btnEditar;          // [ENTREGA FINAL] solo para el administrador (HU-11)
+    private JButton btnEliminar;        // [ENTREGA FINAL] solo para el administrador (HU-12)
 
     // Ejercicios que están en la tabla, en el mismo orden que las filas.
     // Sirve para saber el id del ejercicio de la fila seleccionada.
@@ -44,7 +47,7 @@ public class VentanaEjercicios extends VentanaBase {
 
     public VentanaEjercicios(ClienteSocket cliente, VentanaMenu menu) {
         super("Fidness - Ejercicios", cliente);
-        configurarRegresoAlMenu(menu);   // Volver o la X regresan al menú
+        configurarRegreso(menu, () -> { });   // Volver o la X regresan al menú
 
         // ========== Columna izquierda: filtro y tabla ==========
         // "Todos" y luego los 5 tipos. En la lista se ve "Pierna" gracias al
@@ -125,10 +128,23 @@ public class VentanaEjercicios extends VentanaBase {
         columnas.add(derecha);
 
         btnVolver = crearBoton("Volver");
-        JPanel panelVolver = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel panelVolver = new JPanel(new BorderLayout());
         panelVolver.setOpaque(false);
         panelVolver.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-        panelVolver.add(btnVolver);
+        panelVolver.add(btnVolver, BorderLayout.EAST);
+
+        // [ENTREGA FINAL] Editar y Eliminar, solo para el administrador (HU-11 y HU-12).
+        // El servidor también revisa el rol: ocultar los botones no es la única protección.
+        btnEditar = crearBoton("Editar");
+        btnEliminar = crearBoton("Eliminar");
+        if (menu.getUsuario().esAdministrador()) {
+            JPanel panelAdmin = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            panelAdmin.setOpaque(false);
+            panelAdmin.add(btnEditar);
+            panelAdmin.add(Box.createHorizontalStrut(8));
+            panelAdmin.add(btnEliminar);
+            panelVolver.add(panelAdmin, BorderLayout.WEST);
+        }
 
         JLabel lblTitulo = crearTitulo("Ejercicios");
         lblTitulo.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
@@ -149,6 +165,8 @@ public class VentanaEjercicios extends VentanaBase {
             }
         });
         btnVolver.addActionListener(e -> dispose());
+        btnEditar.addActionListener(e -> editar());
+        btnEliminar.addActionListener(e -> eliminar());
 
         limpiarDetalle();
         cargarTabla();   // al abrir muestra "Todos" (HU-03)
@@ -164,46 +182,88 @@ public class VentanaEjercicios extends VentanaBase {
                 ? ((TipoEjercicio) seleccion).name()
                 : "TODOS";
 
-        List<Ejercicio> lista = pedirEjercicios(tipo);
-        if (lista == null) {
-            return;   // hubo un error y ya se mostró
-        }
-        ejerciciosMostrados = lista;
-        modeloTabla.setRowCount(0);   // borra las filas anteriores
-        for (Ejercicio e : lista) {
-            modeloTabla.addRow(new Object[]{e.getNombre(), e.getTipo()});   // el tipo se ve como "Pierna"
-        }
-        limpiarDetalle();
+        enSegundoPlano(null, () -> pedirEjercicios(tipo), lista -> {
+            ejerciciosMostrados = lista;
+            modeloTabla.setRowCount(0);   // borra las filas anteriores
+            for (Ejercicio e : lista) {
+                modeloTabla.addRow(new Object[]{e.getNombre(), e.getTipo()});   // el tipo se ve como "Pierna"
+            }
+            limpiarDetalle();
 
-        // HU-03: si no hay ejercicios, la ventana lo indica
-        if (lista.isEmpty()) {
-            lblMensaje.setText(seleccion instanceof TipoEjercicio
-                    ? "No hay ejercicios de tipo " + seleccion + "."
-                    : "No hay ejercicios registrados.");
-        } else {
-            lblMensaje.setText(" ");
-        }
+            // HU-03: si no hay ejercicios, la ventana lo indica
+            if (lista.isEmpty()) {
+                lblMensaje.setText(seleccion instanceof TipoEjercicio
+                        ? "No hay ejercicios de tipo " + seleccion + "."
+                        : "No hay ejercicios registrados.");
+            } else {
+                lblMensaje.setText(" ");
+            }
+        });
+    }
+
+    /** Devuelve el ejercicio de la fila seleccionada, o null si no hay ninguna. */
+    private Ejercicio seleccionado() {
+        int fila = tabla.getSelectedRow();
+        return (fila < 0) ? null : ejerciciosMostrados.get(fila);
     }
 
     /**
      * HU-05. Muestra nombre, tipo, descripción y pasos del ejercicio seleccionado.
      */
     private void mostrarDetalle() {
-        int fila = tabla.getSelectedRow();
-        if (fila < 0) {
+        Ejercicio elegido = seleccionado();
+        if (elegido == null) {
             return;   // no hay fila seleccionada
         }
-        Ejercicio e = pedirDetalle(ejerciciosMostrados.get(fila).getId());
-        if (e == null) {
+        enSegundoPlano(null, () -> pedirDetalle(elegido.getId()), e -> {
+            // Si mientras llegaba la respuesta se escogió otra fila, esta ya no se muestra
+            if (seleccionado() == null || seleccionado().getId() != e.getId()) {
+                return;
+            }
+            lblNombre.setText("<html><b>Nombre:</b> " + escapar(e.getNombre()) + "</html>");
+            lblTipo.setText("<html><b>Tipo:</b> " + e.getTipo() + "</html>");
+            // width hace que una descripción larga pase a la siguiente línea
+            lblDescripcion.setText("<html><div style='width:250px'><b>Descripción:</b> "
+                    + escapar(e.getDescripcion()) + "</div></html>");
+            txtPasos.setText(e.getPasosEjecucion());
+            txtPasos.setCaretPosition(0);   // muestra desde el primer paso
+        });
+    }
+
+    /** HU-11. Abre el formulario con los datos actuales del ejercicio. */
+    private void editar() {
+        Ejercicio elegido = seleccionado();
+        if (elegido == null) {
+            mostrarError("Seleccione un ejercicio de la tabla.");
             return;
         }
-        lblNombre.setText("<html><b>Nombre:</b> " + e.getNombre() + "</html>");
-        lblTipo.setText("<html><b>Tipo:</b> " + e.getTipo() + "</html>");
-        // width hace que una descripción larga pase a la siguiente línea
-        lblDescripcion.setText("<html><div style='width:250px'><b>Descripción:</b> "
-                + e.getDescripcion() + "</div></html>");
-        txtPasos.setText(e.getPasosEjecucion());
-        txtPasos.setCaretPosition(0);   // muestra desde el primer paso
+        enSegundoPlano(btnEditar, () -> pedirDetalle(elegido.getId()), detalle -> {
+            VentanaRegistrarEjercicio formulario =
+                    new VentanaRegistrarEjercicio(cliente, this, detalle, this::cargarTabla);
+            setVisible(false);
+            formulario.setVisible(true);
+        });
+    }
+
+    /** HU-12. Elimina el ejercicio seleccionado, si ninguna rutina lo usa. */
+    private void eliminar() {
+        Ejercicio elegido = seleccionado();
+        if (elegido == null) {
+            mostrarError("Seleccione un ejercicio de la tabla.");
+            return;
+        }
+        if (!confirmar("¿Eliminar el ejercicio \"" + elegido.getNombre() + "\"?")) {
+            return;
+        }
+        enSegundoPlano(btnEliminar, () -> enviar("ELIMINAR_EJERCICIO|" + elegido.getId()), mensaje -> {
+            mostrarInformacion(mensaje);
+            cargarTabla();
+        });
+    }
+
+    // Evita que un "<" escrito por el usuario se interprete como HTML
+    private static String escapar(String texto) {
+        return texto.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private void limpiarDetalle() {

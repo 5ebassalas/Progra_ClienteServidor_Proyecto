@@ -7,6 +7,8 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.List;
 import modelo.Ejercicio;
 import modelo.Rutina;
@@ -30,6 +32,9 @@ import modelo.Usuario;
  *   REGISTRAR_EJERCICIO|nombre|TIPO|descripcion|pasos OK|Ejercicio guardado correctamente
  *   GUARDAR_RUTINA|nombre|1,5,4                        OK|La rutina quedó registrada
  *   LISTAR_RUTINAS                                    OK|id;nombre;1,5,4#...
+ *   ACTUALIZAR_EJERCICIO|id|nombre|TIPO|desc|pasos    OK|Ejercicio actualizado correctamente
+ *   ELIMINAR_EJERCICIO|id                             OK|Ejercicio eliminado
+ *   ELIMINAR_RUTINA|id                                OK|Rutina eliminada
  *   SALIR                                             OK|Hasta luego
  * Si algo sale mal, la respuesta es: ERROR|mensaje para mostrar al usuario
  */
@@ -148,12 +153,46 @@ public class ManejadorCliente extends Thread {
                     if (p[1].contains(";") || p[1].contains("#")) {
                         return "ERROR|El nombre no puede tener los caracteres ; ni #";
                     }
-                    Ejercicio nuevo = new Ejercicio(0, p[1].trim(), TipoEjercicio.valueOf(p[2]),
-                            p[3].replace("\\n", "\n"), p[4].replace("\\n", "\n"));
-                    if (gestorDatos.registrarEjercicio(nuevo)) {
+                    if (gestorDatos.registrarEjercicio(leerEjercicio(0, p, 1))) {
                         return "OK|Ejercicio guardado correctamente";
                     }
-                    return "ERROR|Todos los campos son obligatorios";
+                    return "ERROR|Todos los campos son obligatorios y tienen un largo máximo";
+                }
+
+                case "ACTUALIZAR_EJERCICIO": {   // HU-11
+                    if (!usuarioActual.esAdministrador()) {
+                        return "ERROR|Solo el administrador puede editar ejercicios";
+                    }
+                    if (p.length != 6) {
+                        return "ERROR|Los textos no pueden tener el carácter |";
+                    }
+                    if (p[2].contains(";") || p[2].contains("#")) {
+                        return "ERROR|El nombre no puede tener los caracteres ; ni #";
+                    }
+                    Ejercicio cambiado = leerEjercicio(Integer.parseInt(p[1]), p, 2);
+                    if (!cambiado.esValido()) {
+                        return "ERROR|Todos los campos son obligatorios y tienen un largo máximo";
+                    }
+                    if (gestorDatos.actualizarEjercicio(cambiado)) {
+                        return "OK|Ejercicio actualizado correctamente";
+                    }
+                    return "ERROR|No existe el ejercicio";
+                }
+
+                case "ELIMINAR_EJERCICIO": {   // HU-12
+                    if (!usuarioActual.esAdministrador()) {
+                        return "ERROR|Solo el administrador puede eliminar ejercicios";
+                    }
+                    int id = Integer.parseInt(p[1]);
+                    int enUso = gestorDatos.contarRutinasQueUsan(id);
+                    if (enUso > 0) {
+                        return "ERROR|No se puede eliminar: el ejercicio está en " + enUso
+                                + (enUso == 1 ? " rutina" : " rutinas");
+                    }
+                    if (gestorDatos.eliminarEjercicio(id)) {
+                        return "OK|Ejercicio eliminado";
+                    }
+                    return "ERROR|No existe el ejercicio";
                 }
 
                 case "GUARDAR_RUTINA": {   // HU-06 y HU-07
@@ -178,7 +217,16 @@ public class ManejadorCliente extends Thread {
                     if (gestorDatos.guardarRutina(rutina)) {
                         return "OK|La rutina quedó registrada";
                     }
-                    return "ERROR|La rutina debe tener nombre y al menos un ejercicio";
+                    return "ERROR|La rutina necesita un nombre (máximo " + Rutina.MAX_NOMBRE
+                            + " caracteres) y ejercicios sin repetir";
+                }
+
+                case "ELIMINAR_RUTINA": {   // HU-13
+                    // Se envía el id del usuario de la sesión: nadie borra rutinas ajenas
+                    if (gestorDatos.eliminarRutina(Integer.parseInt(p[1]), usuarioActual.getId())) {
+                        return "OK|Rutina eliminada";
+                    }
+                    return "ERROR|No existe esa rutina entre sus rutinas";
                 }
 
                 case "LISTAR_RUTINAS": {   // HU-08
@@ -210,7 +258,27 @@ public class ManejadorCliente extends Thread {
             // Un número o un tipo inválido, o faltan campos.
             // (NumberFormatException es hija de IllegalArgumentException.)
             return "ERROR|La solicitud tiene datos inválidos";
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            // La base de datos rechazó el cambio para proteger la información
+            System.out.println("[" + getName() + "] Restricción de la base: " + ex.getMessage());
+            if (comando.equals("REGISTRAR_EJERCICIO") || comando.equals("ACTUALIZAR_EJERCICIO")) {
+                return "ERROR|Ya existe un ejercicio con ese nombre";
+            }
+            return "ERROR|La información cambió mientras trabajaba. Vuelva a abrir la pantalla";
+        } catch (SQLException ex) {
+            // El servidor sigue funcionando: solo esta solicitud falla
+            System.err.println("[" + getName() + "] Error de base de datos: " + ex.getMessage());
+            return "ERROR|No se pudo acceder a la base de datos";
         }
+    }
+
+    /**
+     * Arma un Ejercicio con los campos nombre, TIPO, descripción y pasos
+     * que empiezan en la posición indicada del mensaje.
+     */
+    private Ejercicio leerEjercicio(int id, String[] p, int inicio) {
+        return new Ejercicio(id, p[inicio].trim(), TipoEjercicio.valueOf(p[inicio + 1]),
+                p[inicio + 2].replace("\\n", "\n"), p[inicio + 3].replace("\\n", "\n"));
     }
 
     /**

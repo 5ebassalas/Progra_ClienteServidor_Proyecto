@@ -1,9 +1,14 @@
 package modelo;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class Rutina {
+
+    // [ENTREGA FINAL] Largo máximo del nombre: coincide con la columna de la base de datos.
+    public static final int MAX_NOMBRE = 60;
 
     private int id;
     private String nombre;
@@ -68,6 +73,21 @@ public class Rutina {
     @Override
     public String toString() {
         return nombre;
+    }
+
+    // [ENTREGA FINAL] true si tiene nombre, dueño, al menos un ejercicio y ninguno repetido.
+    public boolean esValida() {
+        if (propietario == null || nombre == null || nombre.trim().isEmpty()
+                || nombre.length() > MAX_NOMBRE || ejercicios.isEmpty()) {
+            return false;
+        }
+        Set<Integer> ids = new HashSet<>();
+        for (Ejercicio e : ejercicios) {
+            if (!ids.add(e.getId())) {   // add devuelve false si el id ya estaba
+                return false;
+            }
+        }
+        return true;
     }
 
     public int getId() { return id; }

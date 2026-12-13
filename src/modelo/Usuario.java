@@ -4,7 +4,7 @@ public class Usuario {
 
     private int id;
     private String nombreUsuario;
-    private String contrasena;
+    private String contrasena;   // [ENTREGA FINAL] guarda el texto "sal:hash", no la contraseña
     private String nombreCompleto;
     private String rol; // "ADMIN" o "CLIENTE"
 
@@ -21,7 +21,7 @@ public class Usuario {
     public boolean coincideCredenciales(String nombreUsuario, String contrasena) {
         // equals devuelve false si el parámetro es null, así que no se cae
         return this.nombreUsuario.equals(nombreUsuario)
-                && this.contrasena.equals(contrasena);
+                && HashContrasena.verificar(contrasena, this.contrasena);
     }
 
     // true si el rol es ADMIN. Decide quién ve "Registrar ejercicio" (HU-02).

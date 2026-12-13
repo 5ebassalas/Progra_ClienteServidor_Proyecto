@@ -44,7 +44,7 @@ public class VentanaCrearRutina extends VentanaBase {
 
     public VentanaCrearRutina(ClienteSocket cliente, VentanaMenu menu) {
         super("Fidness - Crear rutina", cliente);
-        configurarRegresoAlMenu(menu);
+        configurarRegreso(menu, () -> { });
 
         // ========== Arriba: título y nombre de la rutina ==========
         txtNombre = new JTextField();
@@ -126,15 +126,13 @@ public class VentanaCrearRutina extends VentanaBase {
      * Llena la tabla de la izquierda con todos los ejercicios del servidor.
      */
     private void cargarDisponibles() {
-        List<Ejercicio> lista = pedirEjercicios("TODOS");
-        if (lista == null) {
-            return;
-        }
-        disponibles = lista;
-        modeloDisponibles.setRowCount(0);
-        for (Ejercicio e : disponibles) {
-            modeloDisponibles.addRow(new Object[]{e.getNombre(), e.getTipo()});
-        }
+        enSegundoPlano(null, () -> pedirEjercicios("TODOS"), lista -> {
+            disponibles = lista;
+            modeloDisponibles.setRowCount(0);
+            for (Ejercicio e : disponibles) {
+                modeloDisponibles.addRow(new Object[]{e.getNombre(), e.getTipo()});
+            }
+        });
     }
 
     /**
@@ -196,6 +194,10 @@ public class VentanaCrearRutina extends VentanaBase {
             mostrarError("El nombre no puede tener los caracteres | ; #");
             return;
         }
+        if (nombre.length() > Rutina.MAX_NOMBRE) {
+            mostrarError("El nombre puede tener como máximo " + Rutina.MAX_NOMBRE + " caracteres.");
+            return;
+        }
         if (rutina.getEjercicios().isEmpty()) {
             mostrarError("Agregue al menos un ejercicio a la rutina.");
             return;
@@ -210,15 +212,13 @@ public class VentanaCrearRutina extends VentanaBase {
             ids.append(e.getId());
         }
 
-        String respuesta = enviar("GUARDAR_RUTINA|" + nombre + "|" + ids);
-        if (respuesta.startsWith("OK|")) {
-            mostrarInformacion(mensajeDe(respuesta));   // "La rutina quedó registrada"
+        String solicitud = "GUARDAR_RUTINA|" + nombre + "|" + ids;
+        enSegundoPlano(btnGuardar, () -> enviar(solicitud), mensaje -> {
+            mostrarInformacion(mensaje);   // "La rutina quedó registrada"
             // Deja el formulario listo para crear otra rutina
             txtNombre.setText("");
             rutina = new Rutina(0, "", null);
             actualizarTablaRutina();
-        } else {
-            mostrarError(mensajeDe(respuesta));
-        }
+        });
     }
 }

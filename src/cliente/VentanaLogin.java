@@ -8,6 +8,7 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.IOException;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -17,7 +18,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import modelo.Usuario;
 
-// Pantalla 1: Inicio de sesion (HU-01, HU-10)
+// Pantalla 1: Inicio de sesión (HU-01, HU-10)
 // Componentes del prototipo: título "Fidness", campos Usuario y Contraseña,
 // botón Ingresar, etiqueta de error y barra de estado "Conectado al servidor".
 public class VentanaLogin extends VentanaBase {
@@ -107,20 +108,35 @@ public class VentanaLogin extends VentanaBase {
             return;
         }
 
-        String respuesta = enviar("LOGIN|" + nombreUsuario + "|" + contrasena);
-
-        if (respuesta.startsWith("OK|")) {
-            // Respuesta: OK|id|nombreCompleto|rol
-            String[] p = respuesta.split("\\|", -1);
+        lblError.setText(" ");
+        enSegundoPlano(btnIngresar, () -> {
+            // Si antes se cayó la conexión, intenta abrirla otra vez
+            if (!cliente.estaConectado() && !cliente.conectar()) {
+                throw new IOException("No se pudo conectar con el servidor");
+            }
+            return enviar("LOGIN|" + nombreUsuario + "|" + contrasena);
+        }, datos -> {
+            String[] p = datos.split("\\|", -1);       // id|nombreCompleto|rol
             // En el cliente no se guarda la contraseña: se deja vacía
-            Usuario usuario = new Usuario(Integer.parseInt(p[1]), nombreUsuario, "", p[2], p[3]);
+            Usuario usuario = new Usuario(Integer.parseInt(p[0]), nombreUsuario, "", p[1], p[2]);
             new VentanaMenu(cliente, usuario).setVisible(true);
             dispose();   // cierra el login SIN desconectar (dispose no llama a windowClosing)
-        } else {
+        }, mensaje -> {
             // Por ejemplo "Usuario o contraseña incorrectos": no entra al menú
-            lblError.setText(mensajeDe(respuesta));
+            lblError.setText(mensaje);
             txtContrasena.setText("");
             txtContrasena.requestFocus();
-        }
+        });
+    }
+
+    /** Muestra un aviso en la etiqueta de error. */
+    void mostrarAviso(String mensaje) {
+        lblError.setText(mensaje);
+    }
+
+    // En el login no hay sesión que cerrar: basta con avisar (sobrescribe a VentanaBase)
+    @Override
+    protected void conexionPerdida() {
+        lblError.setText("No se pudo conectar con el servidor");
     }
 }

@@ -40,7 +40,7 @@ public class ClienteSocket {
      * Abre el socket TCP con el servidor y prepara los flujos de texto.
      * Devuelve true si se conectó y false si el servidor no está disponible.
      */
-    public boolean conectar() {
+    public synchronized boolean conectar() {
         try {
             socket = new Socket();
             socket.connect(new InetSocketAddress(host, puerto), TIEMPO_CONEXION);
@@ -58,6 +58,16 @@ public class ClienteSocket {
             socket = null;
             return false;
         }
+    }
+
+    /** [ENTREGA FINAL] true mientras el socket siga abierto. */
+    public synchronized boolean estaConectado() {
+        return socket != null && !socket.isClosed();
+    }
+
+    /** [ENTREGA FINAL] "host:puerto", para mostrarlo en la barra de estado. */
+    public String getDireccion() {
+        return host + ":" + puerto;
     }
 
     /**

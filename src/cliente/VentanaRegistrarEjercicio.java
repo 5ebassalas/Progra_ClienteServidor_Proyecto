@@ -11,14 +11,17 @@ import java.awt.Insets;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import modelo.Ejercicio;
 import modelo.TipoEjercicio;
 
 // Pantalla 4: Registrar ejercicio, solo administrador (HU-02)
+// [ENTREGA FINAL] La misma pantalla sirve para editar un ejercicio (HU-11).
 // Componentes del prototipo: campo Nombre, lista de Tipo, áreas de texto Descripción
 // y Pasos, botones Guardar y Cancelar, y etiqueta de mensaje.
 public class VentanaRegistrarEjercicio extends VentanaBase {
@@ -33,9 +36,18 @@ public class VentanaRegistrarEjercicio extends VentanaBase {
     private JButton btnCancelar;
     private JLabel lblMensaje;
 
+    private final Ejercicio original;   // null si se está registrando uno nuevo
+
+    /** HU-02: formulario vacío, abierto desde el menú. */
     public VentanaRegistrarEjercicio(ClienteSocket cliente, VentanaMenu menu) {
-        super("Fidness - Registrar ejercicio", cliente);
-        configurarRegresoAlMenu(menu);   // Cancelar o la X regresan al menú
+        this(cliente, menu, null, () -> { });
+    }
+
+    /** HU-11: formulario con los datos del ejercicio que se va a editar. */
+    VentanaRegistrarEjercicio(ClienteSocket cliente, JFrame anterior, Ejercicio aEditar, Runnable alVolver) {
+        super(aEditar == null ? "Fidness - Registrar ejercicio" : "Fidness - Editar ejercicio", cliente);
+        this.original = aEditar;
+        configurarRegreso(anterior, alVolver);   // Cancelar o la X regresan
 
         // ----- Componentes -----
         txtNombre = new JTextField();
@@ -57,7 +69,7 @@ public class VentanaRegistrarEjercicio extends VentanaBase {
         JScrollPane scrollPasos = new JScrollPane(txtPasos);
         scrollPasos.setPreferredSize(new Dimension(ANCHO_CAMPOS, 100));
 
-        btnGuardar = crearBoton("Guardar");
+        btnGuardar = crearBoton(original == null ? "Guardar" : "Guardar cambios");
         btnCancelar = crearBoton("Cancelar");
         JPanel panelBotones = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         panelBotones.setOpaque(false);
@@ -77,7 +89,7 @@ public class VentanaRegistrarEjercicio extends VentanaBase {
         c.anchor = GridBagConstraints.WEST;
         c.fill = GridBagConstraints.HORIZONTAL;
 
-        c.gridy = 0;  c.insets = new Insets(0, 0, 8, 0);  panel.add(crearTitulo("Registrar ejercicio"), c);
+        c.gridy = 0;  c.insets = new Insets(0, 0, 8, 0);  panel.add(crearTitulo(original == null ? "Registrar ejercicio" : "Editar ejercicio"), c);
         c.gridy = 1;  c.insets = new Insets(0, 0, 3, 0);  panel.add(crearEtiqueta("Nombre"), c);
         c.gridy = 2;  c.insets = new Insets(0, 0, 9, 0);  panel.add(txtNombre, c);
         c.gridy = 3;  c.insets = new Insets(0, 0, 3, 0);  panel.add(crearEtiqueta("Tipo"), c);
@@ -98,6 +110,13 @@ public class VentanaRegistrarEjercicio extends VentanaBase {
         // ----- Eventos -----
         btnGuardar.addActionListener(e -> guardar());
         btnCancelar.addActionListener(e -> dispose());
+
+        if (original != null) {
+            txtNombre.setText(original.getNombre());
+            cmbTipo.setSelectedItem(original.getTipo());
+            txtDescripcion.setText(original.getDescripcion());
+            txtPasos.setText(original.getPasosEjecucion());
+        }
     }
 
     private JTextArea crearAreaTexto() {
@@ -144,24 +163,37 @@ public class VentanaRegistrarEjercicio extends VentanaBase {
             mostrarMensaje("La descripción y los pasos no pueden tener el carácter |", ROJO);
             return;
         }
+        // Largos máximos de la base de datos
+        if (nombre.length() > Ejercicio.MAX_NOMBRE || descripcion.length() > Ejercicio.MAX_DESCRIPCION
+                || pasos.length() > Ejercicio.MAX_PASOS) {
+            mostrarMensaje("Máximo: nombre " + Ejercicio.MAX_NOMBRE + ", descripción "
+                    + Ejercicio.MAX_DESCRIPCION + " y pasos " + Ejercicio.MAX_PASOS + " caracteres", ROJO);
+            return;
+        }
 
         TipoEjercicio tipo = (TipoEjercicio) tipoElegido;
         // Los saltos de línea viajan como "\n" para que el mensaje sea una sola línea
-        String respuesta = enviar("REGISTRAR_EJERCICIO|" + nombre + "|" + tipo.name()
+        String campos = nombre + "|" + tipo.name()
                 + "|" + descripcion.replace("\r", "").replace("\n", "\\n")
-                + "|" + pasos.replace("\r", "").replace("\n", "\\n"));
+                + "|" + pasos.replace("\r", "").replace("\n", "\\n");
+        String solicitud = (original == null)
+                ? "REGISTRAR_EJERCICIO|" + campos
+                : "ACTUALIZAR_EJERCICIO|" + original.getId() + "|" + campos;
 
-        if (respuesta.startsWith("OK|")) {
-            mostrarMensaje(mensajeDe(respuesta), VERDE);   // "Ejercicio guardado correctamente"
+        enSegundoPlano(btnGuardar, () -> enviar(solicitud), mensaje -> {
+            if (original != null) {
+                mostrarInformacion(mensaje);
+                dispose();   // vuelve a la lista, ya actualizada
+                return;
+            }
+            mostrarMensaje(mensaje, VERDE);   // "Ejercicio guardado correctamente"
             // Limpia el formulario para registrar otro
             txtNombre.setText("");
             cmbTipo.setSelectedIndex(0);
             txtDescripcion.setText("");
             txtPasos.setText("");
             txtNombre.requestFocus();
-        } else {
-            mostrarMensaje(mensajeDe(respuesta), ROJO);
-        }
+        }, mensaje -> mostrarMensaje(mensaje, ROJO));
     }
 
     private void mostrarMensaje(String texto, Color color) {

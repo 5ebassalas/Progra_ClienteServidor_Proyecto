@@ -1,84 +1,86 @@
-# Fidness – Avance 2
+# Fidness – Proyecto final
 
 Aplicación cliente-servidor en Java para la cadena de gimnasios Fidness.
-Los clientes inician sesión, consultan ejercicios por tipo, arman rutinas y las exportan a un archivo de texto.
-El servidor atiende a varios clientes a la vez, con un hilo por cliente.
+Los clientes inician sesión, consultan ejercicios por tipo, arman rutinas y las exportan a un archivo.
+El administrador registra, edita y elimina ejercicios. El servidor atiende a varios clientes a la vez
+(un hilo por cliente) y guarda todo en una base de datos MySQL.
 
 **Curso:** Programación Cliente-Servidor Concurrente, Universidad Fidélitas
 **Estudiante:** Sebastián Salas Chinchilla
 
 ## Requisitos
 
-- JDK 11 o superior.
-- NetBeans, recomendado. Es un proyecto *Java with Ant*.
-- No usa librerías externas: solo Java estándar, sockets TCP y Swing.
+- JDK 11 o superior y Apache NetBeans (proyecto *Java with Ant*).
+- MySQL Server y MySQL Workbench (probado con MySQL 8.0.46; también funciona con MariaDB).
+- El controlador JDBC viene en `lib/`. No usa frameworks: Java estándar, sockets TCP, Swing y JDBC.
 
-## Cómo ejecutar en NetBeans
+## Puesta en marcha
 
-1. **Servidor:** abra `servidor/ServidorMain.java` y use *Run File* (Shift+F6).
-   La consola debe mostrar `Servidor Fidness escuchando en el puerto 5000...`. Déjelo abierto.
-2. **Cliente:** ejecute el proyecto con **F6**. La clase principal es `cliente.ClienteMain`.
-   Cada F6 abre otro cliente, así que puede abrir varios a la vez.
-3. Inicie sesión con uno de estos usuarios:
+1. En MySQL Workbench abra su conexión local (root), use *File > Open SQL Script* con `sql/01_crear_base_fidness.sql` y presione el rayo (*Execute*).
+2. En NetBeans: *File > Open Project* y escoja esta carpeta.
+3. Servidor: abra `servidor/ServidorMain.java` y use *Run File* (Shift+F6).
+4. Cliente: ejecute el proyecto con **F6**. Cada F6 abre otro cliente.
 
-| Usuario    | Contraseña   | Nombre                      | Rol     |
-|------------|--------------|-----------------------------|---------|
-| `admin`    | `admin123`   | Ana Rojas                   | ADMIN   |
-| `cliente1` | `cliente123` | Sebastián Salas Chinchilla  | CLIENTE |
+| Usuario    | Contraseña   | Nombre                     | Rol     |
+|------------|--------------|----------------------------|---------|
+| `admin`    | `admin123`   | Ana Rojas                  | ADMIN   |
+| `cliente1` | `cliente123` | Sebastián Salas Chinchilla | CLIENTE |
 
-Si el cliente se abre con el servidor apagado, muestra un aviso con la opción de reintentar.
+## Configuración
 
-## Cómo ejecutar fuera de NetBeans
+| Archivo | Para qué |
+|---|---|
+| `config/servidor.properties` | Puerto del servidor y conexión a la base de datos |
+| `config/cliente.properties`  | IP y puerto del servidor |
 
-Después de *Clean and Build*, NetBeans crea `dist/Fidness.jar`:
+Para usar otra computadora, escriba en `servidor.host` la IP que muestra el servidor al arrancar y
+permita el puerto TCP 5000 en el firewall.
+
+## Fuera de NetBeans
+
+Después de *Clean and Build*, desde la carpeta del proyecto (en Linux o macOS use `:` en vez de `;`):
 
 ```
-java -cp dist/Fidness.jar servidor.ServidorMain     (servidor)
-java -jar dist/Fidness.jar                          (cada cliente)
+java -cp "dist/Fidness.jar;lib/mariadb-java-client.jar" servidor.ServidorMain
+java -jar dist/Fidness.jar
 ```
 
 ## Estructura
 
 ```
+config/   archivos .properties
+lib/      controlador JDBC (MariaDB Connector/J 2.7.6, licencia LGPL 2.1)
+sql/      creación de la base y consultas
 src/
- ├─ modelo/     Usuario, Ejercicio, Rutina, TipoEjercicio
- ├─ servidor/   Servidor, ManejadorCliente (extends Thread), GestorDatos (synchronized), ServidorMain
- ├─ cliente/    ClienteSocket, VentanaBase y las 6 ventanas Swing, ClienteMain
- └─ pruebas/    clases de prueba por etapa (no forman parte del diagrama)
+  modelo/    Usuario, Ejercicio, Rutina, TipoEjercicio, Configuracion, HashContrasena
+  servidor/  Servidor, ManejadorCliente, GestorDatos, ConexionBD, ServidorMain
+  cliente/   ClienteSocket, ClienteMain, VentanaBase y las 6 ventanas
+  pruebas/   PruebaModelo, PruebaSistema, PruebaVariosClientes
 ```
-
-## Datos
-
-El servidor guarda los datos en la carpeta `datos/`, dentro del proyecto. Son tres archivos de texto en UTF-8, con los campos separados por `|`:
-- `usuarios.txt`
-- `ejercicios.txt`
-- `rutinas.txt`
-
-La primera vez que se ejecuta, el servidor crea los 2 usuarios y los 6 ejercicios del prototipo.
-**Para volver a los datos iniciales, borre la carpeta `datos/`** con el servidor apagado.
 
 ## Protocolo
 
-Cada mensaje es una línea. La respuesta empieza con `OK|...` o con `ERROR|mensaje`.
+Una línea por mensaje. La respuesta empieza con `OK|` o `ERROR|`.
 
 ```
-LOGIN|usuario|contrasena                            -> OK|id|nombreCompleto|rol
-LISTAR_EJERCICIOS|TODOS  (o PIERNA, ESPALDA...)      -> OK|id;nombre;TIPO#id;nombre;TIPO...
-DETALLE_EJERCICIO|id                                -> OK|id|nombre|TIPO|descripcion|pasos
-REGISTRAR_EJERCICIO|nombre|TIPO|descripcion|pasos   -> OK|Ejercicio guardado correctamente   (solo ADMIN)
-GUARDAR_RUTINA|nombre|1,5,4                          -> OK|La rutina quedó registrada
-LISTAR_RUTINAS                                      -> OK|id;nombre;1,5,4#...
-SALIR                                               -> OK|Hasta luego
+LOGIN|usuario|contrasena
+LISTAR_EJERCICIOS|TODOS (o PIERNA, ESPALDA, BRAZO, PECHO, ABDOMEN)
+DETALLE_EJERCICIO|id
+REGISTRAR_EJERCICIO|nombre|TIPO|descripcion|pasos          (solo ADMIN)
+ACTUALIZAR_EJERCICIO|id|nombre|TIPO|descripcion|pasos      (solo ADMIN)
+ELIMINAR_EJERCICIO|id                                      (solo ADMIN)
+GUARDAR_RUTINA|nombre|1,5,4
+LISTAR_RUTINAS
+ELIMINAR_RUTINA|id
+SALIR
 ```
 
-## Pruebas (paquete `pruebas`)
+## Pruebas
 
-| Clase                  | Necesita el servidor | Qué prueba |
-|------------------------|----------------------|------------|
-| `PruebaModelo`         | No | Clases del modelo, `toString()` y excepciones. |
-| `PruebaGestorDatos`    | No | Login, filtros y rutinas por usuario en archivos de texto. Agrega una rutina de prueba cada vez que se ejecuta. |
-| `PruebaServidor`       | Sí | Todos los mensajes del protocolo, con dos clientes a la vez. |
-| `PruebaClienteSocket`  | Sí | La clase `ClienteSocket`, con el servidor encendido o apagado. |
-| `PruebaVariosClientes` | Sí | HU-10: 5 clientes al mismo tiempo, más uno que se cae de golpe. |
+| Clase | Necesita | Qué prueba |
+|---|---|---|
+| `PruebaModelo` | nada | Clases del modelo |
+| `PruebaSistema` | MySQL | 40 casos: sesión, CRUD, errores, desconexiones y persistencia |
+| `PruebaVariosClientes` | el servidor encendido | 5 clientes a la vez y uno que se cae. Acepta argumentos, por ejemplo `40 50` |
 
-La relación entre historias de usuario, clases y pantallas está en `TRAZABILIDAD.md`.
+La relación entre historias, clases y pantallas está en `TRAZABILIDAD.md`.

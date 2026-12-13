@@ -2,6 +2,11 @@ package modelo;
 
 public class Ejercicio {
 
+    // [ENTREGA FINAL] Largos máximos: coinciden con las columnas de la base de datos.
+    public static final int MAX_NOMBRE = 80;
+    public static final int MAX_DESCRIPCION = 500;
+    public static final int MAX_PASOS = 5000;
+
     private int id;
     private String nombre;
     private TipoEjercicio tipo;
@@ -31,6 +36,20 @@ public class Ejercicio {
     @Override
     public String toString() {
         return obtenerResumen();
+    }
+
+    // [ENTREGA FINAL] true si tiene tipo y los tres textos están llenos, sin pasarse del largo.
+    public boolean esValido() {
+        return tipo != null
+                && textoValido(nombre, MAX_NOMBRE)
+                && textoValido(descripcion, MAX_DESCRIPCION)
+                && textoValido(pasosEjecucion, MAX_PASOS);
+    }
+
+    // No puede estar vacío ni tener "|", que separa los campos de los mensajes.
+    private static boolean textoValido(String texto, int maximo) {
+        return texto != null && !texto.trim().isEmpty()
+                && texto.length() <= maximo && !texto.contains("|");
     }
 
     public int getId() { return id; }
